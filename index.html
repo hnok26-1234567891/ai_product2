@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI วิเคราะห์สินค้า - Product Analyzer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(226, 232, 240, 0.8);
+        }
+        .drag-active {
+            border-color: #4f46e5 !important;
+            background-color: #eef2ff !important;
+            transform: scale(1.01);
+        }
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(16px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .animate-fade-in-up {
+            animation: fadeInUp 0.5s ease-out forwards;
+        }
+        .score-bar-fill {
+            transition: width 1s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-brand-100 selection:text-brand-700">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-30 glass-card border-b border-slate-200/80">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-700 text-white flex items-center justify-center shadow-md shadow-brand-500/20">
+                    <i data-lucide="scan-search" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-slate-900 leading-tight">AI วิเคราะห์สินค้า</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">ประเมินข้อมูล ราคา และความคุ้มค่าจากรูปภาพ</p>
+                </div>
+            </div>
+            <button id="headerResetBtn" onclick="resetApp()" class="hidden items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:text-brand-600 hover:bg-brand-50 transition-colors">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                <span>วิเคราะห์ชิ้นใหม่</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+
+        <!-- Error / Message Box -->
+        <div id="alertBox" class="hidden mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 flex items-start gap-3 animate-fade-in-up" role="alert">
+            <i data-lucide="alert-circle" class="w-5 h-5 text-red-600 shrink-0 mt-0.5"></i>
+            <div class="flex-1 text-sm">
+                <h3 id="alertTitle" class="font-semibold">เกิดข้อผิดพลาด</h3>
+                <p id="alertMessage" class="mt-0.5 text-red-700"></p>
+            </div>
+            <button onclick="hideAlert()" class="text-red-500 hover:text-red-700 p-1 rounded-lg">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+        <!-- Upload Section -->
+        <section id="uploadSection" class="max-w-2xl mx-auto">
+            <div class="text-center mb-8">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-brand-50 text-brand-700 border border-brand-100 mb-3">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                    ขับเคลื่อนด้วย Gemini Multimodal AI
+                </span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">อัปโหลดรูปภาพเพื่อวิเคราะห์สินค้า</h2>
+                <p class="mt-2 text-sm sm:text-base text-slate-600">
+                    ทราบชื่อรุ่น ปีที่ผลิต ราคาเปิดตัว ราคามือหนึ่ง-มือสอง พร้อมวิเคราะห์ความน่าซื้อและคุณภาพอย่างตรงไปตรงมา
+                </p>
+            </div>
+
+            <!-- Drag & Drop Zone -->
+            <div id="dropZone" class="relative glass-card rounded-3xl border-2 border-dashed border-slate-300 p-6 sm:p-10 text-center transition-all duration-200 cursor-pointer hover:border-brand-400 hover:bg-slate-50/80 shadow-sm">
+                <input type="file" id="fileInput" accept="image/png, image/jpeg, image/webp" class="hidden">
+                <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden">
+
+                <!-- Empty State -->
+                <div id="uploadEmptyState" class="flex flex-col items-center">
+                    <div class="w-16 h-16 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mb-4">
+                        <i data-lucide="image-plus" class="w-8 h-8"></i>
+                    </div>
+                    <p class="text-base sm:text-lg font-semibold text-slate-800">ลากและวางรูปภาพที่นี่ หรือคลิกเพื่อเลือกไฟล์</p>
+                    <p class="mt-1 text-xs sm:text-sm text-slate-500">รองรับไฟล์ PNG, JPG, WEBP (ขนาดไม่เกิน 10MB)</p>
+
+                    <div class="mt-6 flex flex-wrap items-center justify-center gap-3 w-full">
+                        <button type="button" onclick="event.stopPropagation(); document.getElementById('fileInput').click();" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-all shadow-sm w-full sm:w-auto">
+                            <i data-lucide="upload" class="w-4 h-4"></i>
+                            เลือกไฟล์รูปภาพ
+                        </button>
+                        <button type="button" onclick="event.stopPropagation(); document.getElementById('cameraInput').click();" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white text-slate-700 border border-slate-300 text-sm font-medium hover:bg-slate-50 transition-all shadow-sm w-full sm:w-auto">
+                            <i data-lucide="camera" class="w-4 h-4"></i>
+                            ถ่ายภาพจากกล้อง
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Preview State -->
+                <div id="uploadPreviewState" class="hidden flex-col items-center">
+                    <div class="relative w-full max-w-md mx-auto rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shadow-inner">
+                        <img id="imagePreview" src="" alt="ตัวอย่างรูปภาพสินค้า" class="w-full max-h-80 object-contain mx-auto">
+                        <button type="button" onclick="event.stopPropagation(); clearImage();" title="เปลี่ยนรูปภาพ" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-slate-900/75 text-white hover:bg-slate-900 flex items-center justify-center backdrop-blur-sm transition-colors">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p id="fileNameLabel" class="mt-3 text-xs text-slate-500 truncate max-w-xs"></p>
+
+                    <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 w-full">
+                        <button type="button" id="analyzeBtn" onclick="event.stopPropagation(); analyzeProduct();" class="inline-flex items-center justify-center gap-2 px-8 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 text-white text-base font-semibold hover:from-brand-700 hover:to-indigo-700 transition-all shadow-lg shadow-brand-500/25 w-full sm:w-auto">
+                            <i data-lucide="sparkles" class="w-5 h-5"></i>
+                            <span>วิเคราะห์สินค้า</span>
+                        </button>
+                        <button type="button" onclick="event.stopPropagation(); document.getElementById('fileInput').click();" class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white text-slate-700 border border-slate-200 text-sm font-medium hover:bg-slate-50 transition-all w-full sm:w-auto">
+                            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                            เปลี่ยนรูปภาพ
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Disclaimer -->
+            <p class="mt-4 text-center text-xs text-slate-400">
+                * ข้อมูลราคา ปีที่ผลิต และการประเมินเป็นข้อมูลวิเคราะห์จาก AI เพื่อประกอบการตัดสินใจ โปรดตรวจสอบราคาจริงจากผู้จำหน่ายอีกครั้ง
+            </p>
+        </section>
+
+        <!-- Loading Section -->
+        <section id="loadingSection" class="hidden max-w-xl mx-auto py-16 text-center">
+            <div class="glass-card rounded-3xl p-8 sm:p-10 shadow-sm">
+                <div class="relative w-20 h-20 mx-auto mb-6">
+                    <div class="absolute inset-0 rounded-full border-4 border-brand-100"></div>
+                    <div class="absolute inset-0 rounded-full border-4 border-brand-600 border-t-transparent animate-spin"></div>
+                    <div class="absolute inset-0 flex items-center justify-center text-brand-600">
+                        <i data-lucide="scan-line" class="w-8 h-8 animate-pulse"></i>
+                    </div>
+                </div>
+                <h3 class="text-xl font-bold text-slate-900">กำลังวิเคราะห์สินค้า...</h3>
+                <p id="loadingStepText" class="mt-2 text-sm text-slate-500">AI กำลังระบุรุ่น ตรวจสอบช่วงราคา และประเมินคุณภาพ</p>
+                <div class="mt-6 flex justify-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-brand-400 animate-bounce" style="animation-delay: 0ms;"></span>
+                    <span class="w-2 h-2 rounded-full bg-brand-500 animate-bounce" style="animation-delay: 150ms;"></span>
+                    <span class="w-2 h-2 rounded-full bg-brand-600 animate-bounce" style="animation-delay: 300ms;"></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Results Section -->
+        <section id="resultsSection" class="hidden space-y-6 animate-fade-in-up">
+
+            <!-- Top Summary Card (Product Info + Thumbnail) -->
+            <div class="glass-card rounded-3xl p-5 sm:p-8 shadow-sm">
+                <div class="flex flex-col md:flex-row gap-6 items-start">
+                    <!-- Product Image Thumbnail -->
+                    <div class="w-full md:w-56 shrink-0">
+                        <div class="aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                            <img id="resultImage" src="" alt="รูปสินค้าที่วิเคราะห์" class="w-full h-full object-contain">
+                        </div>
+                    </div>
+
+                    <!-- 1. ข้อมูลสินค้า (คืออะไร) -->
+                    <div class="flex-1 w-full">
+                        <div class="flex flex-wrap items-center gap-2 mb-2">
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-100">
+                                <i data-lucide="tag" class="w-3.5 h-3.5"></i>
+                                <span id="resCategory">หมวดหมู่</span>
+                            </span>
+                            <span id="resBrandBadge" class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">
+                                แบรนด์
+                            </span>
+                        </div>
+
+                        <h2 id="resProductName" class="text-2xl sm:text-3xl font-bold text-slate-900 leading-snug">ชื่อสินค้า</h2>
+                        <p id="resSummary" class="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed"></p>
+
+                        <!-- Key Details List -->
+                        <div class="mt-4 pt-4 border-t border-slate-100">
+                            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">รายละเอียดสำคัญ</h4>
+                            <ul id="resKeyFeatures" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-slate-700"></ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2, 3, 4: Pricing & Release Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+                <!-- 2. ปีที่ผลิตและราคาเปิดตัว -->
+                <div class="glass-card rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center gap-2.5 text-amber-600 mb-3">
+                            <div class="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center">
+                                <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+                            </div>
+                            <h3 class="font-semibold text-slate-900">ปีที่ผลิตและราคาเปิดตัว</h3>
+                        </div>
+                        <div class="space-y-2">
+                            <div>
+                                <p class="text-xs text-slate-500">ปีที่วางจำหน่าย / ผลิต</p>
+                                <p id="resReleaseYear" class="text-lg font-bold text-slate-900">-</p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-slate-500">ราคาเปิดตัวโดยประมาณ</p>
+                                <p id="resLaunchPrice" class="text-lg font-bold text-amber-700">-</p>
+                            </div>
+                        </div>
+                    </div>
+                    <p id="resLaunchNote" class="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500"></p>
+                </div>
+
+                <!-- 3. ราคาปัจจุบัน (มือหนึ่ง) -->
+                <div class="glass-card rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center gap-2.5 text-emerald-600 mb-3">
+                            <div class="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center">
+                                <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+                            </div>
+                            <h3 class="font-semibold text-slate-900">ราคาปัจจุบัน (มือหนึ่ง)</h3>
+                        </div>
+                        <div>
+                            <p class="text-xs text-slate-500">ช่วงราคาตลาดปัจจุบัน</p>
+                            <p id="resCurrentPrice" class="text-xl font-bold text-emerald-700 mt-1">-</p>
+                        </div>
+                    </div>
+                    <p id="resCurrentPriceNote" class="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500"></p>
+                </div>
+
+                <!-- 4. ราคามือสอง -->
+                <div class="glass-card rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center gap-2.5 text-sky-600 mb-3">
+                            <div class="w-9 h-9 rounded-xl bg-sky-50 flex items-center justify-center">
+                                <i data-lucide="repeat" class="w-5 h-5"></i>
+                            </div>
+                            <h3 class="font-semibold text-slate-900">ราคามือสอง</h3>
+                        </div>
+                        <div>
+                            <p class="text-xs text-slate-500">ช่วงราคามือสองตามสภาพ</p>
+                            <p id="resUsedPrice" class="text-xl font-bold text-sky-700 mt-1">-</p>
+                        </div>
+                    </div>
+                    <p id="resUsedPriceNote" class="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500"></p>
+                </div>
+            </div>
+
+            <!-- 5 & 6: Value & Quality Analysis Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <!-- 5. วิเคราะห์ความน่าซื้อ -->
+                <div class="glass-card rounded-3xl p-6 sm:p-7 shadow-sm flex flex-col">
+                    <div class="flex items-center justify-between gap-4 mb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                                <i data-lucide="scale" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-900">วิเคราะห์ความน่าซื้อ</h3>
+                                <p class="text-xs text-slate-500">ประเมินความคุ้มค่าตามข้อเท็จจริง</p>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <span id="resValueScore" class="text-3xl font-extrabold text-indigo-600">0</span>
+                            <span class="text-sm font-medium text-slate-400">/ 10</span>
+                        </div>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-5">
+                        <div id="resValueBar" class="h-full bg-gradient-to-r from-indigo-500 to-brand-600 rounded-full score-bar-fill" style="width: 0%"></div>
+                    </div>
+
+                    <p id="resValueSummary" class="text-sm text-slate-700 leading-relaxed mb-5"></p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5 flex-1">
+                        <!-- Pros -->
+                        <div class="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-4">
+                            <h4 class="text-xs font-bold text-emerald-800 flex items-center gap-1.5 mb-2.5">
+                                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+                                ข้อดี
+                            </h4>
+                            <ul id="resPros" class="space-y-1.5 text-xs sm:text-sm text-emerald-950"></ul>
+                        </div>
+                        <!-- Cons -->
+                        <div class="bg-rose-50/70 border border-rose-100 rounded-2xl p-4">
+                            <h4 class="text-xs font-bold text-rose-800 flex items-center gap-1.5 mb-2.5">
+                                <i data-lucide="minus-circle" class="w-4 h-4 text-rose-600"></i>
+                                ข้อเสีย / ข้อจำกัด
+                            </h4>
+                            <ul id="resCons" class="space-y-1.5 text-xs sm:text-sm text-rose-950"></ul>
+                        </div>
+                    </div>
+
+                    <!-- Suitable For -->
+                    <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 mt-auto">
+                        <h4 class="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-1">
+                            <i data-lucide="users" class="w-4 h-4 text-slate-500"></i>
+                            เหมาะกับใคร
+                        </h4>
+                        <p id="resSuitableFor" class="text-sm text-slate-700 leading-relaxed"></p>
+                    </div>
+                </div>
+
+                <!-- 6. วิเคราะห์คุณภาพ -->
+                <div class="glass-card rounded-3xl p-6 sm:p-7 shadow-sm flex flex-col">
+                    <div class="flex items-center justify-between gap-4 mb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                                <i data-lucide="shield-check" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-900">วิเคราะห์คุณภาพ</h3>
+                                <p class="text-xs text-slate-500">วัสดุ ความทนทาน และประสิทธิภาพ</p>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <span id="resQualityScore" class="text-3xl font-extrabold text-teal-600">0</span>
+                            <span class="text-sm font-medium text-slate-400">/ 10</span>
+                        </div>
+                    </div>
+
+                    <!-- Progress Bar -->
+                    <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-5">
+                        <div id="resQualityBar" class="h-full bg-gradient-to-r from-teal-400 to-emerald-600 rounded-full score-bar-fill" style="width: 0%"></div>
+                    </div>
+
+                    <p id="resQualitySummary" class="text-sm text-slate-700 leading-relaxed mb-5"></p>
+
+                    <div class="space-y-4 flex-1">
+                        <!-- Strengths -->
+                        <div class="bg-teal-50/60 border border-teal-100 rounded-2xl p-4">
+                            <h4 class="text-xs font-bold text-teal-800 flex items-center gap-1.5 mb-2.5">
+                                <i data-lucide="award" class="w-4 h-4 text-teal-600"></i>
+                                จุดเด่นด้านคุณภาพ
+                            </h4>
+                            <ul id="resQualityStrengths" class="space-y-1.5 text-xs sm:text-sm text-teal-950"></ul>
+                        </div>
+
+                        <!-- Cautions -->
+                        <div class="bg-amber-50/70 border border-amber-200/70 rounded-2xl p-4">
+                            <h4 class="text-xs font-bold text-amber-800 flex items-center gap-1.5 mb-2.5">
+                                <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600"></i>
+                                ข้อสังเกตที่ควรระวัง
+                            </h4>
+                            <ul id="resQualityCautions" class="space-y-1.5 text-xs sm:text-sm text-amber-950"></ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Disclaimer & Reset Action -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4">
+                <p id="resOverallNote" class="text-xs text-slate-500 text-center sm:text-left">
+                    * ข้อมูลข้างต้นเป็นค่าประมาณการจากการวิเคราะห์ด้วย AI โปรดตรวจสอบราคาและสภาพสินค้าจริงก่อนตัดสินใจซื้อ
+                </p>
+                <button onclick="resetApp()" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition-all shadow-sm w-full sm:w-auto shrink-0">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span>วิเคราะห์สินค้าชิ้นใหม่</span>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="py-6 text-center text-xs text-slate-400 border-t border-slate-200/60 mt-8">
+        AI วิเคราะห์สินค้า (Product Analyzer) • วิเคราะห์ข้อมูลอย่างเป็นกลางด้วย Gemini API
+    </footer>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // State
+        let currentBase64 = null;
+        let currentMimeType = null;
+        let loadingInterval = null;
+
+        // DOM Elements
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const cameraInput = document.getElementById('cameraInput');
+        const uploadEmptyState = document.getElementById('uploadEmptyState');
+        const uploadPreviewState = document.getElementById('uploadPreviewState');
+        const imagePreview = document.getElementById('imagePreview');
+        const fileNameLabel = document.getElementById('fileNameLabel');
+        const uploadSection = document.getElementById('uploadSection');
+        const loadingSection = document.getElementById('loadingSection');
+        const resultsSection = document.getElementById('resultsSection');
+        const headerResetBtn = document.getElementById('headerResetBtn');
+        const alertBox = document.getElementById('alertBox');
+        const alertTitle = document.getElementById('alertTitle');
+        const alertMessage = document.getElementById('alertMessage');
+
+        // Drag & Drop Events
+        dropZone.addEventListener('click', () => {
+            if (!currentBase64) fileInput.click();
+        });
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.add('drag-active');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('drag-active');
+            });
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const files = e.dataTransfer.files;
+            if (files && files.length > 0) {
+                handleFileSelect(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        cameraInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        // Show / Hide Alert
+        function showAlert(title, message) {
+            alertTitle.textContent = title;
+            alertMessage.textContent = message;
+            alertBox.classList.remove('hidden');
+            alertBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function hideAlert() {
+            alertBox.classList.add('hidden');
+        }
+
+        // Handle File Selection
+        function handleFileSelect(file) {
+            hideAlert();
+            const validTypes = ['image/png', 'image/jpeg', 'image/webp'];
+            if (!validTypes.includes(file.type)) {
+                showAlert('ไฟล์ไม่รองรับ', 'กรุณาอัปโหลดไฟล์รูปภาพนามสกุล PNG, JPG หรือ WEBP เท่านั้น');
+                return;
+            }
+            if (file.size > 10 * 1024 * 1024) {
+                showAlert('ไฟล์มีขนาดใหญ่เกินไป', 'กรุณาเลือกรูปภาพที่มีขนาดไม่เกิน 10MB');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const dataUrl = e.target.result;
+                imagePreview.src = dataUrl;
+                currentMimeType = file.type;
+                currentBase64 = dataUrl.split(',')[1];
+                fileNameLabel.textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+
+                uploadEmptyState.classList.add('hidden');
+                uploadPreviewState.classList.remove('hidden');
+                uploadPreviewState.classList.add('flex');
+            };
+            reader.onerror = () => {
+                showAlert('อ่านไฟล์ไม่สำเร็จ', 'ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearImage() {
+            currentBase64 = null;
+            currentMimeType = null;
+            fileInput.value = '';
+            cameraInput.value = '';
+            imagePreview.src = '';
+            uploadPreviewState.classList.add('hidden');
+            uploadPreviewState.classList.remove('flex');
+            uploadEmptyState.classList.remove('hidden');
+        }
+
+        function resetApp() {
+            hideAlert();
+            clearImage();
+            resultsSection.classList.add('hidden');
+            loadingSection.classList.add('hidden');
+            uploadSection.classList.remove('hidden');
+            headerResetBtn.classList.add('hidden');
+            headerResetBtn.classList.remove('inline-flex');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Loading Step Animation
+        function startLoadingSteps() {
+            const steps = [
+                'AI กำลังระบุรุ่น แบรนด์ และหมวดหมู่สินค้า...',
+                'กำลังค้นหาข้อมูลปีที่ผลิตและราคาเปิดตัว...',
+                'กำลังประเมินราคามือหนึ่งและราคามือสองในตลาด...',
+                'กำลังวิเคราะห์ความน่าซื้อ คุณภาพวัสดุ และข้อควรระวัง...'
+            ];
+            let idx = 0;
+            const textEl = document.getElementById('loadingStepText');
+            textEl.textContent = steps[0];
+            loadingInterval = setInterval(() => {
+                idx = (idx + 1) % steps.length;
+                textEl.textContent = steps[idx];
+            }, 2200);
+        }
+
+        function stopLoadingSteps() {
+            if (loadingInterval) {
+                clearInterval(loadingInterval);
+                loadingInterval = null;
+            }
+        }
+
+        // Exponential Backoff Fetch Helper
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) return response;
+                    if (response.status === 429 || response.status >= 500) {
+                        if (attempt === maxRetries) return response;
+                        await new Promise(res => setTimeout(res, delay));
+                        delay *= 2;
+                        continue;
+                    }
+                    return response;
+                } catch (err) {
+                    if (attempt === maxRetries) throw err;
+                    await new Promise(res => setTimeout(res, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        // Call Gemini API
+        async function analyzeProduct() {
+            if (!currentBase64) {
+                showAlert('ยังไม่ได้เลือกรูปภาพ', 'กรุณาอัปโหลดหรือถ่ายรูปสินค้าก่อนกดวิเคราะห์');
+                return;
+            }
+
+            hideAlert();
+            uploadSection.classList.add('hidden');
+            resultsSection.classList.add('hidden');
+            loadingSection.classList.remove('hidden');
+            startLoadingSteps();
+
+            const systemPrompt = `คุณคือผู้เชี่ยวชาญด้านการวิเคราะห์สินค้าและประเมินราคาตลาดที่มีความเป็นกลางสูง
+หน้าที่ของคุณคือวิเคราะห์รูปภาพสินค้าที่ได้รับและตอบกลับเป็น JSON ตามโครงสร้างที่กำหนดเป็นภาษาไทยเท่านั้น
+
+หลักเกณฑ์สำคัญ:
+1. ตอบเป็นภาษาไทยที่อ่านง่าย ชัดเจน กระชับ และเป็นมืออาชีพ
+2. ใช้ข้อมูลที่ตรงไปตรงมา เป็นกลาง อิงตามข้อเท็จจริงเชิงประจักษ์ ไม่อวยเกินจริง และไม่วิจารณ์แบบไร้เหตุผล
+3. หากไม่แน่ใจในรุ่นย่อยหรือรายละเอียดที่มองไม่เห็นจากภาพ ให้ระบุชัดเจนว่าเป็น "การประมาณการ" หรือ "คาดว่า"
+4. ราคาเปิดตัว ราคาปัจจุบัน และราคามือสอง ให้ระบุช่วงราคาเป็นเงินบาท (THB) หรือ USD พร้อมหมายเหตุหากเป็นค่าประมาณการหรือขึ้นอยู่กับสภาพ/โปรโมชั่น
+5. ให้คะแนนความคุ้มค่า (valueScore) และคะแนนคุณภาพ (qualityScore) เป็นตัวเลข 1-10 ตามความเป็นจริง`;
+
+            const userPrompt = `กรุณาวิเคราะห์สินค้าจากรูปภาพนี้ให้ครบทั้ง 6 ด้าน ได้แก่ ข้อมูลสินค้า, ปีที่ผลิตและราคาเปิดตัว, ราคาปัจจุบัน (มือหนึ่ง), ราคามือสอง, วิเคราะห์ความน่าซื้อ และวิเคราะห์คุณภาพ`;
+
+            const responseSchema = {
+                type: "OBJECT",
+                properties: {
+                    productName: { type: "STRING", description: "ชื่อสินค้า รุ่น หรือชื่อเรียกที่ชัดเจน" },
+                    brand: { type: "STRING", description: "แบรนด์หรือผู้ผลิต (หากไม่ทราบให้ระบุ ไม่ชัดเจน)" },
+                    category: { type: "STRING", description: "หมวดหมู่สินค้า" },
+                    summary: { type: "STRING", description: "คำอธิบายสั้นๆ ว่าสินค้านี้คืออะไร" },
+                    keyFeatures: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                        description: "รายละเอียดสำคัญ 3-5 ข้อ"
+                    },
+                    releaseYear: { type: "STRING", description: "ปีที่ผลิตหรือวางจำหน่าย (ระบุหากเป็นค่าประมาณ)" },
+                    launchPrice: { type: "STRING", description: "ราคาเปิดตัวพร้อมหน่วยสกุลเงิน (เช่น บาท/USD)" },
+                    launchNote: { type: "STRING", description: "หมายเหตุเกี่ยวกับปีที่ผลิตหรือราคาเปิดตัว" },
+                    currentPrice: { type: "STRING", description: "ช่วงราคาตลาดปัจจุบัน (มือหนึ่ง)" },
+                    currentPriceNote: { type: "STRING", description: "หมายเหตุเกี่ยวกับราคาตลาดปัจจุบัน" },
+                    usedPrice: { type: "STRING", description: "ช่วงราคามือสองตามสภาพในตลาด" },
+                    usedPriceNote: { type: "STRING", description: "หมายเหตุเกี่ยวกับสภาพและปัจจัยราคามือสอง" },
+                    valueScore: { type: "NUMBER", description: "คะแนนความคุ้มค่า เต็ม 10" },
+                    valueSummary: { type: "STRING", description: "สรุปเหตุผลความน่าซื้อและความคุ้มค่าอย่างเป็นกลาง" },
+                    pros: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                        description: "ข้อดีตามความเป็นจริง"
+                    },
+                    cons: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                        description: "ข้อเสียหรือข้อจำกัดตามความเป็นจริง"
+                    },
+                    suitableFor: { type: "STRING", description: "คำแนะนำว่าสินค้านี้เหมาะกับใคร" },
+                    qualityScore: { type: "NUMBER", description: "คะแนนคุณภาพวัสดุ/ความทนทาน/ประสิทธิภาพ เต็ม 10" },
+                    qualitySummary: { type: "STRING", description: "สรุปการประเมินคุณภาพโดยรวม" },
+                    qualityStrengths: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                        description: "จุดเด่นด้านคุณภาพ วัสดุ หรือประสิทธิภาพ"
+                    },
+                    qualityCautions: {
+                        type: "ARRAY",
+                        items: { type: "STRING" },
+                        description: "ข้อสังเกตหรือสิ่งที่ควรระวังเกี่ยวกับคุณภาพ"
+                    },
+                    overallNote: { type: "STRING", description: "หมายเหตุเพิ่มเติมเกี่ยวกับความแม่นยำของข้อมูลหรือสิ่งที่ควรตรวจสอบเพิ่ม" }
+                },
+                required: [
+                    "productName", "brand", "category", "summary", "keyFeatures",
+                    "releaseYear", "launchPrice", "launchNote",
+                    "currentPrice", "currentPriceNote",
+                    "usedPrice", "usedPriceNote",
+                    "valueScore", "valueSummary", "pros", "cons", "suitableFor",
+                    "qualityScore", "qualitySummary", "qualityStrengths", "qualityCautions",
+                    "overallNote"
+                ]
+            };
+
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+            const payload = {
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: userPrompt },
+                        {
+                            inlineData: {
+                                mimeType: currentMimeType,
+                                data: currentBase64
+                            }
+                        }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: responseSchema
+                }
+            };
+
+            try {
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API Error: ${response.status}`);
+                }
+
+                const result = await response.json();
+                const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                if (!text) {
+                    throw new Error('ไม่ได้รับข้อมูลตอบกลับจาก AI');
+                }
+
+                const data = JSON.parse(text);
+                renderResults(data);
+            } catch (error) {
+                console.error(error);
+                stopLoadingSteps();
+                loadingSection.classList.add('hidden');
+                uploadSection.classList.remove('hidden');
+                showAlert('ไม่สามารถวิเคราะห์สินค้าได้', 'เกิดข้อผิดพลาดในการเชื่อมต่อกับ AI หรือประมวลผลรูปภาพ กรุณาลองใหม่อีกครั้ง');
+            }
+        }
+
+        // Helper to render bullet lists safely
+        function renderList(elementId, items, bulletClass = 'bg-slate-400') {
+            const ul = document.getElementById(elementId);
+            ul.innerHTML = '';
+            if (!Array.isArray(items) || items.length === 0) {
+                const li = document.createElement('li');
+                li.className = 'text-slate-400 italic';
+                li.textContent = 'ไม่มีข้อมูลเพิ่มเติม';
+                ul.appendChild(li);
+                return;
+            }
+            items.forEach(item => {
+                const li = document.createElement('li');
+                li.className = 'flex items-start gap-2';
+                const dot = document.createElement('span');
+                dot.className = `w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${bulletClass}`;
+                const span = document.createElement('span');
+                span.textContent = item;
+                li.appendChild(dot);
+                li.appendChild(span);
+                ul.appendChild(li);
+            });
+        }
+
+        // Render Results to UI
+        function renderResults(data) {
+            stopLoadingSteps();
+            loadingSection.classList.add('hidden');
+            resultsSection.classList.remove('hidden');
+            headerResetBtn.classList.remove('hidden');
+            headerResetBtn.classList.add('inline-flex');
+
+            // Image
+            document.getElementById('resultImage').src = imagePreview.src;
+
+            // 1. Product Info
+            document.getElementById('resCategory').textContent = data.category || 'สินค้าทั่วไป';
+            document.getElementById('resBrandBadge').textContent = data.brand || 'ไม่ระบุแบรนด์';
+            document.getElementById('resProductName').textContent = data.productName || 'ไม่สามารถระบุชื่อรุ่นได้ชัดเจน';
+            document.getElementById('resSummary').textContent = data.summary || '';
+            renderList('resKeyFeatures', data.keyFeatures, 'bg-brand-500');
+
+            // 2. Release & Launch Price
+            document.getElementById('resReleaseYear').textContent = data.releaseYear || 'ไม่ทราบแน่ชัด';
+            document.getElementById('resLaunchPrice').textContent = data.launchPrice || 'ไม่ทราบแน่ชัด';
+            document.getElementById('resLaunchNote').textContent = data.launchNote || '';
+
+            // 3. Current Price
+            document.getElementById('resCurrentPrice').textContent = data.currentPrice || 'ไม่ทราบแน่ชัด';
+            document.getElementById('resCurrentPriceNote').textContent = data.currentPriceNote || '';
+
+            // 4. Used Price
+            document.getElementById('resUsedPrice').textContent = data.usedPrice || 'ไม่ทราบแน่ชัด';
+            document.getElementById('resUsedPriceNote').textContent = data.usedPriceNote || '';
+
+            // 5. Value Analysis
+            const vScore = Math.min(10, Math.max(0, Number(data.valueScore) || 0));
+            document.getElementById('resValueScore').textContent = Number.isInteger(vScore) ? vScore : vScore.toFixed(1);
+            document.getElementById('resValueSummary').textContent = data.valueSummary || '';
+            renderList('resPros', data.pros, 'bg-emerald-500');
+            renderList('resCons', data.cons, 'bg-rose-500');
+            document.getElementById('resSuitableFor').textContent = data.suitableFor || '';
+
+            // 6. Quality Analysis
+            const qScore = Math.min(10, Math.max(0, Number(data.qualityScore) || 0));
+            document.getElementById('resQualityScore').textContent = Number.isInteger(qScore) ? qScore : qScore.toFixed(1);
+            document.getElementById('resQualitySummary').textContent = data.qualitySummary || '';
+            renderList('resQualityStrengths', data.qualityStrengths, 'bg-teal-500');
+            renderList('resQualityCautions', data.qualityCautions, 'bg-amber-500');
+
+            // Overall Note
+            if (data.overallNote) {
+                document.getElementById('resOverallNote').textContent = `* ${data.overallNote}`;
+            }
+
+            // Animate score bars slightly after render
+            document.getElementById('resValueBar').style.width = '0%';
+            document.getElementById('resQualityBar').style.width = '0%';
+            setTimeout(() => {
+                document.getElementById('resValueBar').style.width = `${vScore * 10}%`;
+                document.getElementById('resQualityBar').style.width = `${qScore * 10}%`;
+            }, 100);
+
+            lucide.createIcons();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
